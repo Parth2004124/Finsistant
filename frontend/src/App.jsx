@@ -942,14 +942,25 @@ function MainApp() {
                 <div className="term-content">
                   <div style={{ padding: '20px' }}>
                     <div className="terminal-text" style={{ fontSize: '13px', lineHeight: '1.6' }}>
-                      <span style={{ color: '#8b949e' }}>Stock name </span> {selectedTrade.symbol} <span style={{ color: '#8b949e' }}>STRUCTURE SCORE </span> <span style={{ color: '#58a6ff' }}>{selectedTrade.score?.toFixed(1) || '0.0'}</span>
+                      <span style={{ color: '#8b949e' }}>Stock name </span> {selectedTrade.symbol} <span style={{ color: '#8b949e' }}>TECHNICAL SCORE </span> <span style={{ color: '#58a6ff' }}>{Number(selectedTrade.score || 0).toFixed(1)}</span>
                       <br/>
-                      <span style={{ color: '#8b949e' }}>MTF SCORE </span> <span style={{ color: '#58a6ff' }}>99.1</span> <span style={{ color: '#8b949e' }}>MOMENTUM SCORE </span> <span style={{ color: '#58a6ff' }}>96.3</span>
+                      {(() => {
+                        // Show the engine's real sub-scores (top three by value) instead of fixed numbers.
+                        const bd = selectedTrade.rationale?.score_breakdown || {};
+                        const top = Object.entries(bd).sort((a, b) => b[1] - a[1]).slice(0, 3);
+                        if (!top.length) return <span style={{ color: '#8b949e' }}>No score breakdown available</span>;
+                        return top.map(([k, v]) => (
+                          <span key={k}><span style={{ color: '#8b949e' }}>{k.toUpperCase()} SCORE </span> <span style={{ color: '#58a6ff' }}>{Number(v).toFixed(1)}</span> </span>
+                        ));
+                      })()}
                       <br/>
                       <span style={{ color: '#8b949e' }}>OVERALL RATIONALE </span>
-                      {selectedTrade.rationale?.reasoning || "No reasoning available"} <span className="blink" style={{ color: '#58a6ff' }}>_</span>
-                      <br/>
-                      <span style={{ color: '#8b949e' }}>SYS.STRC: </span> HH_HL_SEQ_LOCKED &gt; <span style={{ color: '#8b949e' }}>SYS.MTF: </span> TIME_SYNC_OK [D/W] &gt; <span style={{ color: '#8b949e' }}>SYS.MOM: </span> KINETIC_ACCEL_VALID
+                      {(() => {
+                        const why = selectedTrade.rationale?.why_lucrative || "";
+                        const m = why.split("OVERALL RATIONAL")[1];
+                        const text = m ? m.split("VERDICT")[0].trim() : "";
+                        return <span style={{ whiteSpace: 'pre-line' }}>{text || "No reasoning available"}</span>;
+                      })()} <span className="blink" style={{ color: '#58a6ff' }}>_</span>
                       <br/>
                       <span style={{ color: '#3fb950', fontWeight: 'bold' }}>VERDICT: BUY</span>
                       <br/>
@@ -957,13 +968,11 @@ function MainApp() {
                       <br/>
                       <span style={{ color: '#8b949e' }}>Amt </span> ~ {(selectedTrade.qty * selectedTrade.entry).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                       <br/>
-                      <span style={{ color: '#8b949e' }}>PRICE </span> SL {selectedTrade.stop} <span style={{ color: '#8b949e' }}>Targ </span> {selectedTrade.target} <span style={{ color: '#8b949e' }}>HOLD FOR </span> 9-12 days
+                      <span style={{ color: '#8b949e' }}>PRICE </span> SL {selectedTrade.stop} <span style={{ color: '#8b949e' }}>Targ </span> {selectedTrade.target} <span style={{ color: '#8b949e' }}>R:R </span> {selectedTrade.rr}
                       <br/>
                       <span style={{ color: '#8b949e' }}>Confidence: </span> {selectedTrade.confidence}%
                       <br/>
-                      <span style={{ color: '#8b949e' }}>Expected Duration: </span> 9-12 days
-                      <br/>
-                      <span style={{ color: '#8b949e', fontSize: '10px' }}>DEBUG_SIM_LEN: {selectedTrade.simulated_ohlc ? selectedTrade.simulated_ohlc.length : 'NULL'}</span>
+                      <span style={{ color: '#8b949e' }}>Expected Duration: </span> {selectedTrade.duration}
                     </div>
                   </div>
                   <div style={{ marginTop: 16 }}>
@@ -1021,15 +1030,9 @@ function MainApp() {
                 </div>
               ))}
               {rules.length === 0 && (
-                <>
-                  <div className="rule-row" style={{ borderColor: '#39d353' }}>
-                    <div>Strict Breakout Rules (Score &gt; 80)</div>
-                    <div style={{ color: '#39d353', fontWeight: 'bold' }}>ACTIVE</div>
-                  </div>
-                  <div className="rule-row">
-                    <div>Momentum Runners (Score &gt; 75)</div>
-                  </div>
-                </>
+                <div className="rule-row" style={{ color: '#8b949e' }}>
+                  <div>No auto-execution rules set. Every trade waits for manual approval.</div>
+                </div>
               )}
             </div>
           </div>
@@ -1454,10 +1457,11 @@ function MainApp() {
                         let total = 0, count = 0;
                         holdings.forEach(h => {
                             const fd = holdingFundData[h.instrument];
-                            if (fd && fd.technical_score) { total += fd.technical_score; count++; }
+                            // Fundamental engine results carry their score in `total` (out of 99).
+                            if (fd && typeof fd.total === 'number') { total += fd.total; count++; }
                         });
-                        return count ? Math.round(total / count) : 0;
-                    })()} <span style={{fontSize: '24px', color: '#8b949e'}}>/ 100</span>
+                        return count ? Math.round(total / count) : '–';
+                    })()} <span style={{fontSize: '24px', color: '#8b949e'}}>/ 99</span>
                  </div>
                  <div style={{ fontSize: '11px', color: '#8b949e', marginTop: '10px' }}>EQUAL-WEIGHTED FUNDAMENTAL ASSESSMENT</div>
               </div>

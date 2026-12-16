@@ -17,7 +17,7 @@ from functools import wraps
 app = Flask(__name__, static_url_path='/static', static_folder=static_dir)
 CORS(app)
 
-EXECUTION_PASSWORD = os.environ.get("EXECUTION_PASSWORD", "STOCKYBOT")
+EXECUTION_PASSWORD = os.environ.get("EXECUTION_PASSWORD", "")
 
 def require_execution_password(f):
     @wraps(f)
@@ -29,7 +29,7 @@ def require_execution_password(f):
                 pwd = request.get_json(silent=True).get("password", "") if request.get_json(silent=True) else ""
             except:
                 pass
-        if pwd != EXECUTION_PASSWORD:
+        if not EXECUTION_PASSWORD or pwd != EXECUTION_PASSWORD:
             return jsonify({"status": "error", "detail": "Unauthorized. Invalid execution password."}), 401
         return f(*args, **kwargs)
     return decorated_function
@@ -38,15 +38,25 @@ from dashboard_api import techsight_bp
 app.register_blueprint(techsight_bp)
 
 PARENT_DIR = os.path.dirname(BASE_DIR)
+
+# Push alerts go to a private ntfy topic set in secrets.env. A public, guessable topic
+# would let anyone subscribe to trade alerts, so nothing is sent when it is unset.
+NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
+
+def notify_post(*args, **kwargs):
+    if not NTFY_TOPIC:
+        return None
+    return requests.post(f"https://ntfy.sh/{NTFY_TOPIC}", *args, **kwargs)
 sys.path.append(os.path.join(PARENT_DIR, "TechSight", "core"))
 sys.path.append(os.path.join(PARENT_DIR, "TechSight", "data_engine"))
 sys.path.append(os.path.join(PARENT_DIR, "TechSight", "agents"))
 from data_fetcher import DataFetcher
 from scoring_engine import ScoringEngine
 
-API_KEY = "dn5f72ctu7ey0jtr"
-ACCESS_TOKEN_FALLBACK = "FZVCRXLIn0o5tYhMQjYHRMNwb51PQGfP"
-SECRET_KEY = "my_super_secret_trading_key"
+# Credentials come from secrets.env / the environment, never from source control.
+API_KEY = os.environ.get("KITE_API_KEY", "")
+ACCESS_TOKEN_FALLBACK = os.environ.get("KITE_ACCESS_TOKEN", "")
+SECRET_KEY = os.environ.get("TOKEN_UPDATE_SECRET", "")
 
 import threading
 import subprocess
@@ -91,6 +101,8 @@ def get_kite():
             
         # If it STILL failed (Selenium crash), fallback to emergency token
         active_token = disk_token if disk_token else ACCESS_TOKEN_FALLBACK
+        if not API_KEY or not active_token:
+            raise SessionRenewingException("Kite credentials are not configured (set KITE_API_KEY in secrets.env).")
             
         kite = KiteConnect(api_key=API_KEY)
         kite.set_access_token(active_token)
@@ -339,9 +351,7 @@ def outcome_daemon():
                                     rule['active'] = False
                                     rules_modified = True
                                     try:
-                                        requests.post(
-                                            "https://ntfy.sh/finsistant_parth",
-                                            data=f"⚠️ Rule Suspended: {rule['rule_id']} hit 3 consecutive losses. Reverting to manual approval.".encode('utf-8'),
+                                        notify_post(data=f"⚠️ Rule Suspended: {rule['rule_id']} hit 3 consecutive losses. Reverting to manual approval.".encode('utf-8'),
                                             headers={"Title": "Auto-Approve Suspended", "Priority": "urgent", "Tags": "warning"}
                                         )
                                     except:
@@ -412,7 +422,7 @@ def auto_approve_worker(trade_id, rule):
                     c.execute("UPDATE pending_trades SET status = 'REJECTED' WHERE id = ?", (trade_id,))
                     conn.commit()
                     conn.close()
-                    requests.post("https://ntfy.sh/finsistant_parth", data=f"Circuit Block: Prevented BUY for {sym_key} at Upper Circuit.".encode('utf-8'), headers={"Title": "Execution Aborted"})
+                    notify_post(data=f"Circuit Block: Prevented BUY for {sym_key} at Upper Circuit.".encode('utf-8'), headers={"Title": "Execution Aborted"})
                     return
                     
                 if ttype == "SELL" and lp <= lc * 1.005:
@@ -420,7 +430,7 @@ def auto_approve_worker(trade_id, rule):
                     c.execute("UPDATE pending_trades SET status = 'REJECTED' WHERE id = ?", (trade_id,))
                     conn.commit()
                     conn.close()
-                    requests.post("https://ntfy.sh/finsistant_parth", data=f"Circuit Block: Prevented SELL for {sym_key} at Lower Circuit.".encode('utf-8'), headers={"Title": "Execution Aborted"})
+                    notify_post(data=f"Circuit Block: Prevented SELL for {sym_key} at Lower Circuit.".encode('utf-8'), headers={"Title": "Execution Aborted"})
                     return
         except Exception as e:
             print(f"Skipping circuit limit check (Data API constraints): {e}")
@@ -454,9 +464,7 @@ def auto_approve_worker(trade_id, rule):
             print(f"Error logging to history: {e}")
             
         
-        requests.post(
-            "https://ntfy.sh/finsistant_parth",
-            data=f"⚡ Auto-Executed {params.get('tradingsymbol')} (Rule {rule['rule_id']}) - Order {order_id}".encode('utf-8'),
+        notify_post(data=f"⚡ Auto-Executed {params.get('tradingsymbol')} (Rule {rule['rule_id']}) - Order {order_id}".encode('utf-8'),
             headers={"Title": "Auto-Execution Success", "Priority": "high", "Tags": "zap"}
         )
     except Exception as e:
@@ -471,9 +479,7 @@ def evaluate_auto_approve(trade_id, rationale, trade_params):
         if 85.0 >= rule.get("min_score", 0):
             try:
                 msg = f"⚡ {trade_params.get('tradingsymbol')} matched Rule {rule['rule_id']}. Auto-executing in 60s.\n\nRationale: {rationale.get('why_lucrative', '')}"
-                requests.post(
-                    "https://ntfy.sh/finsistant_parth",
-                    data=msg.encode('utf-8'),
+                notify_post(data=msg.encode('utf-8'),
                     headers={"Title": f"Auto-Approve Triggered: {trade_params.get('tradingsymbol')}", "Priority": "urgent", "Tags": "warning"}
                 )
             except:
@@ -603,9 +609,7 @@ Key Risks:
 Score Breakdown:
 {sb_str}"""
                 
-                requests.post(
-                    "https://ntfy.sh/finsistant_parth",
-                    data=msg.encode(encoding='utf-8'),
+                notify_post(data=msg.encode(encoding='utf-8'),
                     headers={
                         "Title": f"Finsistant: {req.get('tradingsymbol')} Pending",
                         "Priority": "high",
@@ -1126,7 +1130,7 @@ def manage_rules():
     else:
         auth = request.headers.get("Authorization", "")
         pwd = auth.split(" ")[1] if auth.startswith("Bearer ") else request.json.get("password", "")
-        if pwd != EXECUTION_PASSWORD:
+        if not EXECUTION_PASSWORD or pwd != EXECUTION_PASSWORD:
             return jsonify({"status": "error", "detail": "Unauthorized. Invalid execution password."}), 401
         req = request.json
         rules = load_rules()
@@ -1147,7 +1151,7 @@ def manage_rules():
 @app.route("/api/update_token", methods=["POST"])
 def update_token():
     req = request.json
-    if req.get("secret") != SECRET_KEY:
+    if not SECRET_KEY or req.get("secret") != SECRET_KEY:
         return jsonify({"status": "error", "detail": "Unauthorized"}), 401
     
     new_token = req.get("token")
@@ -1228,14 +1232,15 @@ def get_portfolio():
             
             # Fetch local OHLC array for charts
             ohlc_data = []
-            # EMERGENCY FALLBACK: If Yahoo Finance DNS is blocking us, inject a dummy array so the UI never crashes
-            if not ohlc_data:
-                ohlc_data = [
-                    {"time":"2026-06-20","open":140,"high":146,"low":139,"close":145},
-                    {"time":"2026-06-21","open":145,"high":150,"low":144,"close":148},
-                    {"time":"2026-06-22","open":148,"high":155,"low":147,"close":152}
-                ]
-            
+            if fetcher:
+                try:
+                    df = fetcher.fetch_historical_data(h.get("tradingsymbol", ""), period="6mo")["daily"]
+                    ohlc_data = [{"time": str(ts.date()), "open": round(float(r.Open), 2), "high": round(float(r.High), 2),
+                                  "low": round(float(r.Low), 2), "close": round(float(r.Close), 2)} for ts, r in df.iterrows()]
+                except Exception as e:
+                    print(f"[Portfolio] OHLC fetch failed for {h.get('tradingsymbol')}: {e}")
+            # No synthetic candles: an empty list tells the UI that no chart data is available.
+
             holdings.append({
                 "instrument": h.get("tradingsymbol", ""),
                 "qty": h.get("quantity", 0),
@@ -1275,21 +1280,8 @@ def get_portfolio():
     except SessionRenewingException as e:
         return jsonify({"status": "error", "detail": str(e)}), 503
     except Exception as e:
-        # Fallback dummy data if Kite fails (e.g. offline)
-        return jsonify({
-            "status": "error",
-            "detail": str(e),
-            "stats": { "invested": 37846, "current": 40855, "pnl": 3009, "balance": 56897 },
-            "holdings": [
-                {"instrument": "BANKBETA", "qty": 120, "ltp": 58.91, "pnl": 316.80, "net_chg": 3.18},
-                {"instrument": "COALINDIA", "qty": 5, "ltp": 444.35, "pnl": 275.25, "net_chg": 14.12},
-                {"instrument": "LIQUIOCASE", "qty": 4, "ltp": 114.53, "pnl": 9.56, "net_chg": -2.22},
-                {"instrument": "LT", "qty": 1, "ltp": 4117.45, "pnl": 270.45, "net_chg": -5.52},
-                {"instrument": "ONGC", "qty": 0, "ltp": 245.55, "pnl": 0.00, "net_chg": -7.22},
-                {"instrument": "SBIN", "qty": 2, "ltp": 1020.85, "pnl": 73.60, "net_chg": -3.34},
-                {"instrument": "YESBANK", "qty": 24, "ltp": 25.78, "pnl": 24.34, "net_chg": -4.34}
-            ]
-        })
+        # Report the failure honestly instead of returning made-up holdings.
+        return jsonify({"status": "error", "detail": str(e)}), 500
 
 @app.route("/api/portfolio/optimize", methods=["POST"])
 def optimize_portfolio_api():

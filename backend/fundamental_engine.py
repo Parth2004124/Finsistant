@@ -119,7 +119,7 @@ def calculate_fundamental_score(info):
         "pe": pe,
         "pb": safe_float(info.get('priceToBook')),
         "debtToEquity": safe_float(info.get('debtToEquity')) / 100 if info.get('debtToEquity') else 0,
-        "divYield": safe_float(info.get('dividendYield'), 100),
+        "divYield": safe_float(info.get('dividendYield'), 1.0),  # yfinance already reports this in percent
         "roe": roe,
         "roce": roce,
         "salesGrowth": salesGrowth,
