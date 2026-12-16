@@ -55,3 +55,7 @@ dist-ssr/
 
 # MacOS
 .DS_Store
+
+# Local runtime data (may contain real holdings)
+backend/temp_portfolio.json
+backend/portfolio_ai_report.json

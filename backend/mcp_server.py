@@ -8,7 +8,7 @@ from kiteconnect import KiteConnect
 # Create the MCP server
 mcp = FastMCP("Zerodha")
 
-API_KEY = "dn5f72ctu7ey0jtr"
+API_KEY = os.environ.get("KITE_API_KEY", "")
 
 def get_kite():
     token_path = os.path.join(os.path.dirname(__file__), 'token.txt')
