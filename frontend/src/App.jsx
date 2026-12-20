@@ -340,6 +340,8 @@ function MainApp() {
   const handleWlRemove = async (sym) => {
     try {
       await fetch(`${API_BASE}/watchlist/${sym}`, { method: 'DELETE' });
+      // Drop it locally first, so the auto-open effect can't re-select the stale first entry before the refresh lands.
+      setWatchlist(prev => prev.filter(i => i.symbol !== sym));
       if (selectedWlSymbol === sym) setSelectedWlSymbol(null);
       fetchWatchlist();
     } catch (err) { console.error(err); }
