@@ -130,7 +130,8 @@ import yfinance as yf
 @app.route("/api/chart/<symbol>", methods=["GET"])
 def get_chart(symbol):
     try:
-        yf_sym = symbol if symbol.endswith('.NS') or symbol.endswith('.BO') else f"{symbol}.NS"
+        # Index symbols such as ^NSEI (NIFTY 50) are passed through unchanged.
+        yf_sym = symbol if symbol.startswith('^') or symbol.endswith('.NS') or symbol.endswith('.BO') else f"{symbol}.NS"
         import requests
         from datetime import datetime
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yf_sym}?range=1y&interval=1wk"

@@ -284,6 +284,24 @@ function MainApp() {
     fetchWatchlist();
   }, []);
 
+  // The terminal's main chart used to stay empty until a pick was clicked. Load the
+  // NIFTY 50 index itself as the default view, so the chart always shows real prices.
+  const [indexChart, setIndexChart] = useState(null);
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/chart/${encodeURIComponent('^NSEI')}`, { headers: { 'ngrok-skip-browser-warning': 'true' } });
+        const data = await res.json();
+        if (data.status === 'success' && data.data.length) setIndexChart({ id: 'INDEX', symbol: 'NIFTY 50', ohlc: data.data });
+      } catch (err) { console.error("Index chart fetch error:", err); }
+    })();
+  }, []);
+
+  // Open the first watchlist stock automatically, so the Watchlist tab never opens on an empty pane.
+  useEffect(() => {
+    if (activeAppTab === 'Watchlist' && !selectedWlSymbol && watchlist.length > 0) handleWlSelect(watchlist[0].symbol);
+  }, [activeAppTab, watchlist, selectedWlSymbol]);
+
   const handleWlAdd = async (e) => {
     if (e.key === 'Enter' && wlSearch.trim()) {
       try {
@@ -1012,9 +1030,9 @@ function MainApp() {
         <section className="middle-panel">
           <div className="chart-wrapper">
              <div className="chart-header">
-               <span style={{ fontSize: 12, fontWeight: 700 }}>{selectedTrade?.symbol || 'INDEX'} NSE (1D)</span>
+               <span style={{ fontSize: 12, fontWeight: 700 }}>{selectedTrade?.symbol || indexChart?.symbol || 'NIFTY 50'} NSE (1W, 1Y)</span>
              </div>
-             <ChartComponent selectedTrade={selectedTrade} />
+             <ChartComponent selectedTrade={selectedTrade || indexChart} />
           </div>
 
           <div className="rules-section">
@@ -1171,7 +1189,7 @@ function MainApp() {
                 <>
                   <div className="chart-wrapper" style={{ marginBottom: '20px' }}>
                     <div className="chart-header">
-                       <span style={{ fontSize: 12, fontWeight: 700 }}>{selectedWlSymbol} NSE (1D)</span>
+                       <span style={{ fontSize: 12, fontWeight: 700 }}>{selectedWlSymbol} NSE (1W, 1Y)</span>
                     </div>
                     {wlOhlc && wlOhlc.length > 0 && !wlOhlc[0].error ? (
                         <ChartComponent selectedTrade={{ 
